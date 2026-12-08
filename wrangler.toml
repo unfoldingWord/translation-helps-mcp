@@ -137,7 +137,8 @@ service = "translation-helps-api-v2"
 # cap, PACKS_PARTS_DAILY_CAP (default 20), apart from f1.1's 20. PACKS_SWEEP = "parts": the staging cron never sweeps
 # f1.1. PACKS_CLEANUP = "dry-run": the 03 UTC run (and its 04 and 05 retries, when it was postponed or aborted) logs
 # what the parts cleanup would delete and keeps its ledger, and deletes nothing. PARTS_CHECKS_PER_RUN unset: 5.
-vars = { NODE_ENV = "development", BASE_PATH = "/v2", PACKS_TARGET = "staging", PACKS_V3 = "on", PACKS_PARTS_DISPATCH = "on", PACKS_SWEEP = "parts", PACKS_CLEANUP = "dry-run" }
+# PACKS_OBS_5M lists languages that may send `obs_5m: "true"` on staging (only when dispatching obs, and only en/id).
+vars = { NODE_ENV = "development", BASE_PATH = "/v2", PACKS_TARGET = "staging", PACKS_V3 = "on", PACKS_PARTS_DISPATCH = "on", PACKS_OBS_5M = "id", PACKS_SWEEP = "parts", PACKS_CLEANUP = "dry-run" }
 
 # One cron per job, each its own invocation (src/packs/scheduled.ts): the parts cleanup at 03:07 UTC, its retries
 # at 04:07 and 05:07, and the hourly parts slice at :37, which may ask for staging parts builds of es-419 and en.

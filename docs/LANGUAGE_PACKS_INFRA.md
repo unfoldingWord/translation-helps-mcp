@@ -53,8 +53,9 @@ Neither merges before step 1 is done (it is, as of 2026-10-21).
 
 - Verify: both Environments show branch rule `master`, no protection rules, and four secrets. The workflow
   `.github/workflows/language-packs.yml` (inputs `language`, `mode` publish|no-upload, `target` staging|production,
-  optional `compat`) reaches `master` when the tc-study branch `feat/packs-workflow` is merged; until then it cannot be
-  dispatched.
+  optional `compat`; the dispatcher also sends `obs: "true"` when the published parts list already has an `obs` unit,
+  and may send `obs_5m: "true"` per `PACKS_OBS_5M`) reaches `master` when the tc-study branch
+  `feat/packs-workflow` is merged; until then it cannot be dispatched.
 - Approved by Abel: ☐
 
 ## 4. GitHub App "translation-helps packs dispatch"
@@ -215,6 +216,7 @@ Parts (`f2.0-…`, `CURRENT_PARTS_COMPAT` in `src/packs/dispatch.ts`) are served
 | Var                     | Meaning                                                                                                                                                                                                                                                         | Unset or invalid | Set today                               |
 | ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------- | --------------------------------------- |
 | `PACKS_PARTS_DISPATCH`  | Exactly `on` lets the Worker ask for parts builds. Anything else: no parts dispatch from a phone, the check or the cron; a missing parts list answers `404 parts-off`; the check and the cron's slice read nothing. Published lists and parts are still served. | off              | preview `on`; production `on`           |
+| `PACKS_OBS_5M`          | Comma-separated language tags that may send `obs_5m: "true"` on parts dispatches. It applies only when `obs: "true"` is sent from the published list's units, only on staging, and only for `en` or `id`.                                                       | none             | preview `id`                            |
 | `PACKS_PARTS_DAILY_CAP` | Counted parts dispatches a day (KV `packs:dispatch-parts:<date>`), apart from f1.1's 20 (`packs:dispatch:<date>`). `0` closes counted dispatches. The cron's dispatches (reason `daily`) are not counted.                                                       | 20               | nowhere                                 |
 | `PACKS_SWEEP`           | `parts`: the f1.1 cron (`17 6 * * *`) sweeps nothing.                                                                                                                                                                                                           | f1.1 swept       | preview `parts`                         |
 | `PACKS_CLEANUP`         | Exactly `dry-run` (logs what it would delete, keeps the ledger) or `delete`. Anything else, `off` included, is off: no R2 call at all.                                                                                                                          | off              | preview `dry-run`; production `dry-run` |

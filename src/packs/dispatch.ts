@@ -20,6 +20,8 @@ export type BuildEnv = {
   PACKS_PARTS_DISPATCH?: string;
   /** Counted parts dispatches a day, apart from f1.1's `DAILY_CAP`. Default `PARTS_DAILY_CAP`. */
   PACKS_PARTS_DAILY_CAP?: string;
+  /** Comma-separated language tags that may send `obs_5m: "true"` on staging (only `en`/`id`, and only with `obs`). */
+  PACKS_OBS_5M?: string;
 } & DispatchEnv;
 
 export type BuildOutcome =
@@ -122,6 +124,8 @@ export function isBuildableCompat(compat: string): boolean {
 function statusKey(compat: string, language: string): string {
   return `status/${compat}/${language}.json`;
 }
+
+type DispatchObsInputs = Partial<Record<"obs" | "obs_5m", "true">>;
 
 /** The build status the workflow (or a dispatch's `running` mark) left for a language; null when none parses. */
 export async function readBuildStatus(
@@ -257,6 +261,15 @@ async function guardedDispatch(o: BuildRequest): Promise<BuildOutcome> {
     return "capped";
   }
 
+  const target = env.PACKS_TARGET ?? "staging";
+  const obsInputs = await dispatchObsInputs(
+    bucket,
+    compat,
+    language,
+    target,
+    env.PACKS_OBS_5M,
+  );
+
   // Marked before GitHub is called: a run that dies before the workflow writes its own status still holds the
   // language for RUNNING_STALE_MS instead of being dispatched again on the next request.
   const running: BuildStatus = {
@@ -268,7 +281,16 @@ async function guardedDispatch(o: BuildRequest): Promise<BuildOutcome> {
   const mark = await bucket.put(key, JSON.stringify(running), STATUS_METADATA);
 
   try {
-    await dispatchWorkflow(env, kv, now, fetchImpl, language, compat);
+    await dispatchWorkflow(
+      env,
+      kv,
+      now,
+      fetchImpl,
+      language,
+      compat,
+      target,
+      obsInputs,
+    );
   } catch (err) {
     console.error(
       `[packs] dispatch for ${compat}/${language} (${o.reason}) failed:`,
@@ -300,6 +322,65 @@ async function readCounter(kv: KVNamespace, key: string): Promise<number> {
   }
 }
 
+async function dispatchObsInputs(
+  bucket: R2Bucket,
+  compat: string,
+  language: string,
+  target: string,
+  packsObs5m: string | undefined,
+): Promise<DispatchObsInputs> {
+  if (compat !== CURRENT_PARTS_COMPAT) return {};
+  const hasObs = await hasObsUnitInPublishedList(bucket, compat, language);
+  if (!hasObs) return {};
+  const inputs: DispatchObsInputs = { obs: "true" };
+  if (
+    target === "staging" &&
+    hasObs5mManualLanguage(language) &&
+    obs5mEnabledForLanguage(packsObs5m, language)
+  ) {
+    inputs.obs_5m = "true";
+  }
+  return inputs;
+}
+
+async function hasObsUnitInPublishedList(
+  bucket: R2Bucket,
+  compat: string,
+  language: string,
+): Promise<boolean> {
+  const object = await bucket.get(`catalog/${compat}/${language}.json`);
+  if (!object) return false;
+  const raw = await object.text();
+  try {
+    const list = JSON.parse(raw) as {
+      units?: Array<{ id?: unknown }>;
+    } | null;
+    if (!list || !Array.isArray(list.units)) return false;
+    return list.units.some(
+      (unit) => unit && typeof unit === "object" && unit.id === "obs",
+    );
+  } catch {
+    return false;
+  }
+}
+
+function hasObs5mManualLanguage(language: string): boolean {
+  const normalized = language.toLowerCase();
+  return normalized === "en" || normalized === "id";
+}
+
+function obs5mEnabledForLanguage(
+  packsObs5m: string | undefined,
+  language: string,
+): boolean {
+  if (!packsObs5m) return false;
+  const wanted = language.toLowerCase();
+  return packsObs5m
+    .split(",")
+    .map((value) => value.trim().toLowerCase())
+    .some((value) => value.length > 0 && value === wanted);
+}
+
 async function dispatchWorkflow(
   env: BuildEnv,
   kv: KVNamespace,
@@ -307,6 +388,8 @@ async function dispatchWorkflow(
   fetchImpl: typeof fetch,
   language: string,
   compat: string,
+  target: string,
+  obsInputs: DispatchObsInputs,
 ): Promise<void> {
   const post = async () =>
     fetchImpl(WORKFLOW_DISPATCH, {
@@ -320,11 +403,12 @@ async function dispatchWorkflow(
         inputs: {
           language,
           mode: "publish",
-          target: env.PACKS_TARGET ?? "staging",
+          target,
           // The workflow stops (and marks this compat failed) when its code builds another one.
           compat,
           // Only for parts, so the f1.1 body stays what the deployed workflow has always been sent.
           ...(compat === CURRENT_PARTS_COMPAT ? { parts: "true" } : {}),
+          ...obsInputs,
         },
       }),
     });
